@@ -28,14 +28,17 @@ flowchart LR
 
 ## Build Pipeline
 
-AWS CodeBuild retrieves source from GitHub and uses `buildspec.yaml` to authenticate to Amazon ECR and build the image from `analytics/Dockerfile` with `analytics/` as the build context.
+Pushing commits to the `main` branch automatically triggers AWS CodeBuild through the verified GitHub webhook.
+CodeBuild retrieves source from GitHub and uses `buildspec.yaml` to authenticate to Amazon ECR and build the image from `analytics/Dockerfile` with `analytics/` as the build context.
 It tags the image with `CODEBUILD_BUILD_NUMBER` and pushes it to the ECR repository configured by `AWS_ACCOUNT_ID`, `AWS_DEFAULT_REGION`, and `IMAGE_REPO_NAME`.
 The pipeline successfully built and pushed an image to ECR; deployment to EKS remains a separate manual operation.
 
 ## Deployment and Release Process
 
 Releases require `kubectl` configured for the target EKS cluster and namespace, ECR pull permissions, and an initialized PostgreSQL database with matching API configuration.
-Commit and push application changes to GitHub, then manually start a CodeBuild build for that revision.
+Copy `deployment/secret.example.yaml` to the Git-ignored `deployment/secret.yaml`, replace the password placeholder locally, and create the `coworking-secret` Secret before deploying; both workloads share its password and the database settings in `coworking-config`.
+Changing the Secret does not rotate the password in an existing PostgreSQL data directory, so keep it aligned with the database password.
+Commit and push application changes to the `main` branch on GitHub to trigger a build for that revision.
 After confirming the build and ECR push succeeded, update the container image in `deployment/coworking.yaml` to the full ECR image URI with the new build-number tag, then commit and push the manifest change.
 Use a new tag for each release because the Deployment uses `imagePullPolicy: IfNotPresent`.
 Apply the updated manifest and verify the rollout with these commands.
@@ -62,5 +65,4 @@ kubectl logs deployment/coworking --tail=100 -f
 
 ## Known Limitations
 
-Automatic GitHub webhook triggering of CodeBuild has not yet been verified, so pushing code alone should not be assumed to start a build.
 The database PersistentVolume uses `hostPath: /mnt/data`, which ties data to a worker node and does not preserve it when that node is replaced, even with the `Retain` policy.
